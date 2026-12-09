@@ -62,18 +62,29 @@ jobs:
           OPENAI_SFTP_PASSWORD: ${{ secrets.BUSINESS_HUB_SFTP_PASSWORD }}
         run: |
           python - <<'PY'
-          import os
+          import csv
+          import gzip
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
 
           from openai_feed_sync import REMOTE_FILENAME, upload
 
-          expected_username = "oaiproductfeedprod3.sftp53dffae381b64430863d66ac0472cb98"
+          with TemporaryDirectory() as folder:
+              feed = Path(folder) / REMOTE_FILENAME
 
-          if os.environ["OPENAI_SFTP_USERNAME"] != expected_username:
-              raise SystemExit(
-                  "Login w sekrecie BUSINESS_HUB_SFTP_USERNAME nie zgadza się "
-                  "z loginem nowego kanału DES."
-              )
+              with gzip.open(REMOTE_FILENAME, "rt", encoding="utf-8", newline="") as src:
+                  reader = csv.DictReader(src)
+                  fields = list(dict.fromkeys([*reader.fieldnames, "target_countries", "store_country"]))
 
-          upload(REMOTE_FILENAME)
-          print(f"Wysłano plik {REMOTE_FILENAME} na konto SFTP nowego kanału DES.")
+                  with gzip.open(feed, "wt", encoding="utf-8", newline="") as dest:
+                      writer = csv.DictWriter(dest, fieldnames=fields)
+                      writer.writeheader()
+
+                      for row in reader:
+                          row["target_countries"] = '["PL"]'
+                          row["store_country"] = "PL"
+                          writer.writerow(row)
+
+              upload(feed)
+              print("Wysłano do Business Hub plik z polami target_countries i store_country dla Polski.")
           PY
